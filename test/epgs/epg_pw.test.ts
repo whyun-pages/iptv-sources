@@ -181,4 +181,70 @@ describe('buildEpgPwXml', () => {
       });
     }
   });
+
+  it.each([false, true])('writes one selected guide per path (reverse: %s)', async (reverse) => {
+    const input = [
+      { id: '539699', name: '东方卫视', title: '' },
+      { id: '545959', name: '东方卫视', title: '东方首选' },
+      { id: '572176', name: '东方卫视', title: '东方备选一' },
+      { id: '583655', name: '东方卫视', title: '东方备选二' },
+      { id: '545935', name: 'CCTV-4 (亚洲)', title: '亚洲' },
+      { id: '583634', name: 'CCTV4', title: '通用别名' },
+      { id: '583649', name: 'CCTV4EUO', title: '欧洲别名' },
+      { id: '545951', name: 'CCTV-4 (欧洲)', title: '欧洲' },
+      { id: '583650', name: 'CCTV4AME', title: '美洲' },
+      { id: '539634', name: 'CCTV4K', title: '4K' },
+    ];
+    if (reverse) input.reverse();
+    const fetchMock = vi.fn(async (inputUrl: string | URL | Request) => {
+      const url = new URL(String(inputUrl));
+      if (url.pathname === '/areas/cn.html') {
+        return new Response(
+          input
+            .map(({ id, name }) => `<a href="/last/${id}.html?lang=zh-hans">${name}</a>`)
+            .join('')
+        );
+      }
+      const date = url.searchParams.get('date');
+      const id = url.searchParams.get('channel_id');
+      const channel = input.find((entry) => entry.id === id);
+      if (!channel) throw new Error(`Unexpected channel: ${id}`);
+      const { name, title } = channel;
+      const programme = title
+        ? `<programme start="${date}000000 +0000" stop="${date}010000 +0000" channel="${id}"><title>${title}</title></programme>`
+        : '';
+      return new Response(
+        `<tv><channel id="${id}"><display-name>${name}</display-name></channel>${programme}</tv>`
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Some duplicate names share a batch; others cross its boundary.
+    const result = buildEpgPwXml(3, 0);
+    await vi.runAllTimersAsync();
+    const xml = await result;
+    expect((xml.match(/<channel /g) ?? []).length).toBe(input.length);
+    expect((xml.match(/<programme /g) ?? []).length).toBe(7 * 9);
+
+    expect(writeFileMock).toHaveBeenCalledTimes(7 * 5);
+    const allPaths = writeFileMock.mock.calls.map(([file]) => String(file));
+    expect(new Set(allPaths).size).toBe(allPaths.length);
+    const currentDay = writeFileMock.mock.calls.filter(([file]) =>
+      String(file).includes('2024-03-14')
+    );
+    expect(
+      Object.fromEntries(
+        currentDay.map(([file, json]) => [
+          String(file).split(/[\\/]/).pop(),
+          JSON.parse(String(json)).epg_data[0]?.title,
+        ])
+      )
+    ).toEqual({
+      '东方卫视.json': '东方首选',
+      'CCTV4.json': '亚洲',
+      'CCTV4 (欧洲).json': '欧洲',
+      'CCTV4 (美洲).json': '美洲',
+      'CCTV4K.json': '4K',
+    });
+  });
 });

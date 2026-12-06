@@ -74,6 +74,10 @@ function genTvBoxChannelName(originalString: string): string {
   // 去掉 CCTV 与数字间的连字符: CCTV-1 -> CCTV1
   const name = originalString.toUpperCase().replace(/^CCTV-(\d)/, 'CCTV$1');
 
+  // EPG.PW 也使用英文短名。先识别地区，避免被通用规则折叠为亚洲版。
+  if (name === 'CCTV4EUO') return 'CCTV4 (欧洲)';
+  if (name === 'CCTV4AME') return 'CCTV4 (美洲)';
+
   // CCTV-4 多语言：仅 (亚洲) 归一为 CCTV4，(美洲)/(欧洲) 保留地区
   const region = name.match(/^CCTV4\s*\(?(亚洲|美洲|欧洲)\)?/);
   if (region) {
@@ -90,6 +94,23 @@ function genTvBoxChannelName(originalString: string): string {
 
   // 普通 CCTV\d+：去掉数字后的非数字后缀
   return name.replace(/^(CCTV\d+)[^\d]*$/, '$1');
+}
+
+interface TvBoxCandidate {
+  sourceId: string;
+  json: EpgChannelJson;
+}
+
+function compareTvBoxCandidates(a: TvBoxCandidate, b: TvBoxCandidate): number {
+  const hasProgrammes = (candidate: TvBoxCandidate) => Number(candidate.json.epg_data.length > 0);
+  // Prefer the explicitly regional feed over its ambiguous or abbreviated alias.
+  const explicitRegion = (candidate: TvBoxCandidate) =>
+    Number(/^cctv-?4\s*\(?(亚洲|美洲|欧洲)\)?/i.test(candidate.json.channel));
+  return (
+    hasProgrammes(b) - hasProgrammes(a) ||
+    explicitRegion(b) - explicitRegion(a) ||
+    Number(a.sourceId) - Number(b.sourceId)
+  );
 }
 
 async function fetchChannelEpg(channelId: string, date: string): Promise<string | null> {
@@ -193,16 +214,17 @@ export async function buildEpgPwXml(batchSize = 10, delayMs = 300): Promise<stri
     console.log(`[EPG.PW] Fetching EPG for date ${date} ...`);
     const savePath = path.join(basePath, genTvBoxDateString(date));
     await mkdir(savePath, { recursive: true });
+    const candidates = new Map<string, TvBoxCandidate>();
     for (let i = 0; i < channels.length; i += batchSize) {
       const batch = channels.slice(i, i + batchSize);
       const results = await Promise.allSettled(batch.map((ch) => fetchChannelEpg(ch.id, date)));
-      const writePromises = results.map(async (result) => {
+      for (const [index, result] of results.entries()) {
         if (result.status !== 'fulfilled' || !result.value) {
-          return;
+          continue;
         }
         const { channel, programmes } = parsePwEpgXml(result.value);
         if (!channel) {
-          return;
+          continue;
         }
 
         const channelId = channelIdFromNode(channel);
@@ -214,17 +236,26 @@ export async function buildEpgPwXml(batchSize = 10, delayMs = 300): Promise<stri
         const json = buildPwChannelJson(channel, programmes);
         const currentChannelName = genTvBoxChannelName(json.channel);
         const savedFullPath = path.join(savePath, `${currentChannelName}.json`);
-        await writeFile(savedFullPath, JSON.stringify(json, null, 2));
-        console.info(`[EPG.PW] Saved EPG for channel ${json.channel} to (${savedFullPath})`);
+        const candidate = { sourceId: batch[index].id, json };
+        const current = candidates.get(savedFullPath);
+        if (!current || compareTvBoxCandidates(candidate, current) < 0) {
+          candidates.set(savedFullPath, candidate);
+        }
         programmeNodes.push(...programmes);
-      });
-      await Promise.all(writePromises);
+      }
       const progress = Math.min(i + batchSize, channels.length);
       console.log(`[EPG.PW]   [${date}] ${progress}/${channels.length}`);
 
       if (i + batchSize < channels.length) {
         await sleep(delayMs);
       }
+    }
+    // Keep parallel fetches, but write each final path once, across all batches for this date.
+    for (const [savedFullPath, { sourceId, json }] of candidates) {
+      await writeFile(savedFullPath, JSON.stringify(json, null, 2));
+      console.info(
+        `[EPG.PW] Saved EPG for channel ${json.channel} (source ${sourceId}) to (${savedFullPath})`
+      );
     }
   }
 
