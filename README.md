@@ -33,7 +33,7 @@
 
 | 来源 | 说明 |
 |------|------|
-| [epg.51zmt.top:8000](http://epg.51zmt.top:8000/) | 构建时拉取 XMLTV，保存为 `epg/51zmt.xml` 等；再按日期、频道拆成 TVBox JSON（`epg/51zmt/{date}/…`） |
+| [epg.51zmt.top:8000](http://epg.51zmt.top:8000/) | 构建时拉取 XMLTV，保存为 `epg/51zmt.xml`；再按日期、频道拆成 TVBox JSON（`epg/51zmt/{date}/…`） |
 | [epg.pw](https://epg.pw/) | 抓取中国地区频道列表, 生成 **`epg/pw-7/{date}/{NAME}.json`**（约 7 天滚动窗口） |
 
 ## EPG 使用说明
@@ -47,8 +47,6 @@
 | 名称 | 链接示例 |
 |------|----------|
 | 51zmt | `https://your-domain.pages.dev/epg/51zmt.xml` |
-| 51zmt cc | `https://your-domain.pages.dev/epg/51zmt_cc.xml` |
-| 51zmt 地方台 | `https://your-domain.pages.dev/epg/51zmt_df.xml` |
 | epg.pw China 聚合 | `https://your-domain.pages.dev/epg/epg_pw.xml.gz` |
 
 在 M3U 头部使用 `x-tvg-url` 指向上述任一地址即可，例如：
@@ -65,7 +63,7 @@
 epg/{provider}/{date}/{name}.json
 ```
 
-- **`provider`**：与 `epg/` 下对应 XML 文件名（不含扩展名）一致，例如 `51zmt`、`51zmt_cc` `51zmt_df` 。
+- **`provider`**： 51zmt 主源使用 `51zmt`。
 - **`{date}`**：TVBox 替换为当天日期，格式为 **`YYYY-MM-DD`**（与生成目录名一致）。
 - **`{name}`**：TVBox 替换为当前频道名；**实际文件名**会去掉非法文件名字符（如 `/`、`*` 等），与生成脚本中的 `sanitize` 规则一致。
 
