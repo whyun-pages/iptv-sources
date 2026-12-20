@@ -17,14 +17,4 @@ export const epgSources: TEPGSource[] = [
     filename: '51zmt',
     url: 'https://m3u.ibert.me/epg/51zmt.xml',
   },
-  {
-    name: '51zmt.top cc',
-    filename: '51zmt_cc',
-    url: 'https://m3u.ibert.me/epg/51zmt_cc.xml',
-  },
-  {
-    name: '51zmt.top difang',
-    filename: '51zmt_df',
-    url: 'https://m3u.ibert.me/epg/51zmt_df.xml',
-  },
 ];
